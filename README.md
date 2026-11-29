@@ -1,4 +1,12 @@
-# Brew & Bean Support Ticketing API (Task 1)
+# Brew & Bean Support Ticketing System
+
+Customer support ticketing system for a coffee shop. This repository holds the whole project, built task by task.
+
+| Task | Status |
+|---|---|
+| Task 1: Data model and secure ticket API (Laravel, PostgreSQL, RBAC, PHPUnit) | Done, 52 tests passing |
+
+## Task 1: Ticket API
 
 A REST API for a coffee shop's support desk: customers submit tickets, agents work them, admins manage everything.
 Built with **Laravel 11/12**, **PostgreSQL**, **Sanctum** (token auth), tested with **PHPUnit** and **Postman**.
