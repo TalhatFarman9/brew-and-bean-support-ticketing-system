@@ -1,3 +1,5 @@
+import { CATEGORIES } from './constants'
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function validateLogin({ email, password }) {
@@ -28,6 +30,29 @@ export function validateRegister({ name, email, password, password_confirmation 
 
   if (!password_confirmation) errors.password_confirmation = 'Type your password again to confirm it.'
   else if (password_confirmation !== password) errors.password_confirmation = 'The two passwords do not match.'
+
+  return errors
+}
+
+// These limits mirror the server rules (StoreTicketRequest). The server still checks everything again.
+export function validateTicket({ subject, description, category, priority }) {
+  const errors = {}
+  const cleanSubject = subject.trim()
+  const cleanDescription = description.trim()
+
+  if (!cleanSubject) errors.subject = 'Add a short subject so we know what this is about.'
+  else if (cleanSubject.length < 5) errors.subject = 'The subject must be at least 5 characters.'
+  else if (cleanSubject.length > 150) errors.subject = 'The subject must be 150 characters or fewer.'
+
+  if (!cleanDescription) errors.description = 'Tell us what went wrong.'
+  else if (cleanDescription.length < 20) {
+    errors.description = `Please add a little more detail (${cleanDescription.length}/20 characters so far).`
+  } else if (cleanDescription.length > 5000) errors.description = 'The description must be 5000 characters or fewer.'
+
+  if (!category) errors.category = 'Choose the category that fits best.'
+  else if (!CATEGORIES.some((c) => c.value === category)) errors.category = 'Choose a category from the list.'
+
+  if (!['low', 'normal', 'high'].includes(priority)) errors.priority = 'Choose low, normal or high priority.'
 
   return errors
 }
