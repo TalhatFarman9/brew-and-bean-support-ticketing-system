@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\SlaRuleController;
 use App\Http\Controllers\TicketController;
@@ -35,6 +36,7 @@ Route::middleware(['auth:sanctum', 'role:customer'])->group(function () {
 // ---- Staff ------------------------------------------------------------------
 Route::middleware(['auth:sanctum', 'role:agent,admin'])->group(function () {
     Route::get('sla-rules', [SlaRuleController::class, 'index']);
+    Route::get('analytics/summary', [AnalyticsController::class, 'summary']);
 });
 
 // ---- Admin only ---------------------------------------------------------------

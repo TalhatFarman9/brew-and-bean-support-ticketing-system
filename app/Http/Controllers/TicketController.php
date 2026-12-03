@@ -17,12 +17,19 @@ class TicketController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $filters = $request->validate([
-            'status' => ['sometimes', Rule::in(Ticket::STATUSES)],
+            // "active" = open + in_progress + waiting_on_customer
+            'status' => ['sometimes', Rule::in([...Ticket::STATUSES, 'active'])],
             'priority' => ['sometimes', Rule::in(Ticket::PRIORITIES)],
             'category' => ['sometimes', Rule::in(Ticket::CATEGORIES)],
             'assigned' => ['sometimes', Rule::in(['me', 'unassigned'])],
             'search' => ['sometimes', 'string', 'max:100'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'created_from' => ['sometimes', 'date_format:Y-m-d'],
+            'created_to' => array_merge(
+                ['sometimes', 'date_format:Y-m-d'],
+                $request->filled('created_from') ? ['after_or_equal:created_from'] : [],
+            ),
+            'overdue' => ['sometimes', 'boolean'],
         ]);
 
         $user = $request->user();
@@ -32,7 +39,13 @@ class TicketController extends Controller
             ->with(['customer:id,name,email', 'agent:id,name,email'])
             ->latest('id');
 
-        foreach (['status', 'priority', 'category'] as $field) {
+        if (($filters['status'] ?? null) === 'active') {
+            $query->whereIn('status', Ticket::ACTIVE_STATUSES);
+        } elseif (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        foreach (['priority', 'category'] as $field) {
             if (isset($filters[$field])) {
                 $query->where($field, $filters[$field]);
             }
@@ -42,6 +55,17 @@ class TicketController extends Controller
             $query->where('assigned_agent_id', $user->id);
         } elseif (($filters['assigned'] ?? null) === 'unassigned') {
             $query->whereNull('assigned_agent_id');
+        }
+
+        if (isset($filters['created_from'])) {
+            $query->whereDate('created_at', '>=', $filters['created_from']);
+        }
+        if (isset($filters['created_to'])) {
+            $query->whereDate('created_at', '<=', $filters['created_to']);
+        }
+
+        if ($request->boolean('overdue')) {
+            $query->overdue();
         }
 
         if (isset($filters['search'])) {
