@@ -6,7 +6,9 @@ Customer support ticketing system for a coffee shop. This repository holds the w
 |---|---|
 | Task 1: Data model and secure ticket API (Laravel, PostgreSQL, RBAC, PHPUnit) | Done, 52 tests passing |
 
-| Task 2: Customer ticket portal (React, Axios, Tailwind) | Done, see [frontend/README.md](frontend/README.md) |
+| Task 2: Customer ticket portal (React, Axios, Tailwind) | Done, see [frontend/README.md](frontend/README.md)|
+
+| Task 3: Agent dashboard with SLA tracking and analytics (React, Redux, Chart.js) | Done, see [frontend/README.md](frontend/README.md) and [docs/TASK3_API.md](docs/TASK3_API.md) |
 
 ## Task 1: Ticket API
 

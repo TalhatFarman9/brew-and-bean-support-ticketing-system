@@ -4,6 +4,7 @@ import { describeError } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import AuthCard from '../components/AuthCard'
 import Field from '../components/Field'
+import { homePathFor } from '../utils/roles'
 import { validateRegister } from '../validation'
 
 export default function Register() {
@@ -15,7 +16,7 @@ export default function Register() {
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  if (user) return <Navigate to="/tickets" replace />
+  if (user) return <Navigate to={homePathFor(user)} replace />
 
   function handleChange(event) {
     const { name, value } = event.target

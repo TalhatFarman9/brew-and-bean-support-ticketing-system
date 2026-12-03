@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import api, { PortalError } from '../api'
+import api from '../api'
 import { AuthContext } from './AuthContext'
 
 function readSavedUser() {
@@ -13,21 +13,15 @@ function readSavedUser() {
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(readSavedUser)
 
-  // Shared by login and register: save the session, but only for customers.
+  // Shared by login and register: save the session and return the signed-in user.
   const startSession = useCallback(async (request) => {
     const { data } = await request
-
-    if (data.user.role !== 'customer') {
-      // This portal is for customers only; revoke the token we just received.
-      await api
-        .post('/auth/logout', null, { headers: { Authorization: `Bearer ${data.token}` } })
-        .catch(() => {})
-      throw new PortalError('This portal is for customers. Staff accounts cannot sign in here.')
-    }
 
     localStorage.setItem('token', data.token)
     localStorage.setItem('user', JSON.stringify(data.user))
     setUser(data.user)
+
+    return data.user
   }, [])
 
   const login = useCallback(
@@ -35,6 +29,7 @@ export default function AuthProvider({ children }) {
     [startSession],
   )
 
+  // Public registration always creates a customer account on the server.
   const register = useCallback(
     (payload) => startSession(api.post('/auth/register', payload)),
     [startSession],
