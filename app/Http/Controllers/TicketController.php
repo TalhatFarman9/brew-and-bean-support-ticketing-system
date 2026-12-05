@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 class TicketController extends Controller
@@ -58,10 +59,10 @@ class TicketController extends Controller
         }
 
         if (isset($filters['created_from'])) {
-            $query->whereDate('created_at', '>=', $filters['created_from']);
+            $query->where('created_at', '>=', Carbon::parse($filters['created_from'])->startOfDay());
         }
         if (isset($filters['created_to'])) {
-            $query->whereDate('created_at', '<=', $filters['created_to']);
+            $query->where('created_at', '<', Carbon::parse($filters['created_to'])->addDay()->startOfDay());
         }
 
         if ($request->boolean('overdue')) {
