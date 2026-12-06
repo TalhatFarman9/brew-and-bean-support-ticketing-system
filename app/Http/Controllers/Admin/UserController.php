@@ -39,8 +39,9 @@ class UserController extends Controller
         ]);
 
         $user = new User(collect($data)->only(['name', 'email', 'password'])->all());
-        $user->role = $data['role'];
+                $user->role = $data['role'];
         $user->save();
+        $user->refresh();
 
         return (new UserResource($user))->response()->setStatusCode(201);
     }
