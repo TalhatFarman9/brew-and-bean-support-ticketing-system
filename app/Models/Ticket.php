@@ -25,6 +25,9 @@ class Ticket extends Model
         self::STATUS_RESOLVED, self::STATUS_CLOSED,
     ];
 
+    /** Tickets that still need work. */
+    public const ACTIVE_STATUSES = [self::STATUS_OPEN, self::STATUS_IN_PROGRESS, self::STATUS_WAITING];
+
     public const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 
     public const CATEGORIES = [
@@ -121,6 +124,21 @@ class Ticket extends Model
             }),
             default => $query->where('customer_id', $user->id),
         };
+    }
+
+    /**
+     * Tickets that are past an SLA deadline: still active, and either no first reply was sent
+     * before its due time, or the resolution due time has passed.
+     */
+    public function scopeOverdue(Builder $query): Builder
+    {
+        return $query
+            ->whereIn('status', self::ACTIVE_STATUSES)
+            ->where(function (Builder $q) {
+                $q->where(function (Builder $noReply) {
+                    $noReply->whereNull('first_responded_at')->where('first_response_due_at', '<', now());
+                })->orWhere('resolution_due_at', '<', now());
+            });
     }
 
     public function customer(): BelongsTo

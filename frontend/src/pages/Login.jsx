@@ -4,6 +4,7 @@ import { describeError } from '../api'
 import { useAuth } from '../auth/AuthContext'
 import AuthCard from '../components/AuthCard'
 import Field from '../components/Field'
+import { homePathFor } from '../utils/roles'
 import { validateLogin } from '../validation'
 
 export default function Login() {
@@ -16,7 +17,7 @@ export default function Login() {
   const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  if (user) return <Navigate to="/tickets" replace />
+  if (user) return <Navigate to={homePathFor(user)} replace />
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -34,8 +35,8 @@ export default function Login() {
 
     setSubmitting(true)
     try {
-      await login(values.email.trim(), values.password)
-      navigate(location.state?.from || '/tickets', { replace: true })
+      const signedIn = await login(values.email.trim(), values.password)
+      navigate(location.state?.from || homePathFor(signedIn), { replace: true })
     } catch (error) {
       const { message, fields } = describeError(error)
       setFormError(error.response?.status === 401 ? 'Wrong email or password. Please try again.' : message)
@@ -46,7 +47,7 @@ export default function Login() {
   }
 
   return (
-    <AuthCard title="Sign in" subtitle="Track your tickets or ask us for help.">
+    <AuthCard title="Sign in" subtitle="Customers and support staff sign in here.">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {formError && (
           <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -83,7 +84,7 @@ export default function Login() {
       </form>
 
       <p className="mt-6 text-center text-sm text-stone-600">
-        New here?{' '}
+        New customer?{' '}
         <Link to="/register" className="font-medium text-amber-800 hover:underline">
           Create an account
         </Link>

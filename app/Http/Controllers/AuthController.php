@@ -21,8 +21,9 @@ class AuthController extends Controller
         ]);
 
         $user = new User($data);
-        $user->role = User::ROLE_CUSTOMER;
+                $user->role = User::ROLE_CUSTOMER;
         $user->save();
+        $user->refresh();
 
         return response()->json([
             'user' => new UserResource($user),
