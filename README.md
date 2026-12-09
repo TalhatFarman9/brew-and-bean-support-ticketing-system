@@ -133,3 +133,25 @@ Uses the `brewbean_test` PostgreSQL database (see `phpunit.xml`). Coverage:
 * `Feature/TicketReplyTest`: replies, internal notes, first-response tracking.
 * `Feature/SlaTest`: due dates, recalculation, breach flags, `resolved_at`.
 * `Feature/AuthTest`: register, login, logout, deactivated users.
+
+## Security and performance (Task 4)
+
+Reports: [Security review](docs/SECURITY-REVIEW.md) and [Performance report](docs/PERFORMANCE-REPORT.md).
+
+### Security
+- OWASP ZAP found an open CORS policy, missing security headers and a PHP version leak. All three are fixed (see the security review). The final authenticated active scan sent 1118 requests and reported no alerts.
+- Allowed CORS origins are set with `CORS_ALLOWED_ORIGINS` in `.env` (comma separated, see `.env.example`).
+- A global `SecurityHeaders` middleware adds the security headers and removes `X-Powered-By`.
+- Mass assignment and SQL injection were tested and are already blocked.
+
+### Performance
+- Migration adds indexes on `created_at`, `first_response_due_at` and `resolution_due_at`. Date filters use range comparisons so the index can be used.
+- The ticket listing has no N+1 queries (5 queries per request).
+- Seed 1000 extra tickets for testing: `php artisan db:seed --class=PerformanceSeeder`
+- Run the JMeter test (needs a login token, tokens last 12 hours):
+
+```bash
+jmeter -n -t performance/tickets-latency-test.jmx "-Jtoken=YOUR_TOKEN" -l performance/results.jtl -e -o performance/report
+```
+
+- Dev server tip: `php artisan serve` runs in CLI mode, where OPcache is off by default. Setting `opcache.enable_cli=1` in `php.ini` lowered the single-user median from 186 ms to 113 ms in my tests.
