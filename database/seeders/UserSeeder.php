@@ -21,9 +21,13 @@ class UserSeeder extends Seeder
             ['Zara Noor', 'zara@example.com', User::ROLE_CUSTOMER],
         ];
 
+        $defaultPassword = env('SEED_PASSWORD', 'password');
+        $adminPassword = env('SEED_ADMIN_PASSWORD', $defaultPassword);
+
         foreach ($accounts as [$name, $email, $role]) {
             $user = User::firstOrNew(['email' => $email]);
-            $user->fill(['name' => $name, 'password' => 'password']);
+            $password = $role === User::ROLE_ADMIN ? $adminPassword : $defaultPassword;
+            $user->fill(['name' => $name, 'password' => $password]);
             $user->role = $role;
             $user->email_verified_at = now();
             $user->save();

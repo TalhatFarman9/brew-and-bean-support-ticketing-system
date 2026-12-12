@@ -1,0 +1,1016 @@
+openapi: 3.0.3
+info:
+  title: Brew & Bean Support Ticketing API
+  version: 1.0.0
+  description: |
+    REST API for the Brew & Bean customer support ticketing system (Laravel 13, PostgreSQL, Laravel Sanctum).
+
+    **Roles:** `customer`, `agent`, `admin`.
+    - Customers create tickets, see only their own tickets, and cannot see internal notes.
+    - Agents see their own and unassigned tickets and can work them (status, priority, self-assignment, replies, internal notes).
+    - Admins see everything and can also edit any ticket field, delete tickets, manage users and SLA rules.
+
+    **Authentication:** call `POST /auth/login`, copy the `token` from the response, click **Authorize** and paste it
+    (without the word "Bearer"). Tokens expire after 12 hours.
+
+    **Response wrapping:** single resources and lists returned as Laravel API resources are wrapped in a `data` key.
+    Paginated lists also contain `links` and `meta`.
+
+    **Rate limits:** `POST /auth/login` and `POST /auth/register` allow 10 requests per minute.
+
+    **Demo server note:** the live demo runs on a free Render instance that sleeps when idle. The first request can take 30 to 60 seconds.
+servers:
+  - url: https://brew-and-bean-support-ticketing-system.onrender.com/api
+    description: Live demo (Render free tier)
+  - url: http://localhost:8000/api
+    description: Local development
+tags:
+  - name: Auth
+  - name: Tickets
+  - name: Replies
+  - name: Analytics
+  - name: SLA rules
+  - name: Admin users
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a customer account
+      description: Public registration always creates a customer. Staff accounts are created by an admin.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and get an access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Wrong email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Invalid email or password.
+        '403':
+          description: Account has been deactivated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: This account has been deactivated.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out (revokes the current token)
+      responses:
+        '204':
+          description: Logged out
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the logged-in user
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /tickets:
+    get:
+      tags: [Tickets]
+      summary: List tickets visible to the current user
+      description: |
+        Customers see their own tickets. Agents see their own and unassigned tickets. Admins see all tickets.
+        Newest tickets come first.
+      parameters:
+        - name: status
+          in: query
+          description: A single status, or `active` for open + in_progress + waiting_on_customer.
+          schema:
+            type: string
+            enum: [open, in_progress, waiting_on_customer, resolved, closed, active]
+        - name: priority
+          in: query
+          schema:
+            $ref: '#/components/schemas/Priority'
+        - name: category
+          in: query
+          schema:
+            $ref: '#/components/schemas/Category'
+        - name: assigned
+          in: query
+          schema:
+            type: string
+            enum: [me, unassigned]
+        - name: search
+          in: query
+          description: Case-insensitive match on subject or reference.
+          schema:
+            type: string
+            maxLength: 100
+        - name: created_from
+          in: query
+          schema:
+            type: string
+            format: date
+            example: '2026-12-01'
+        - name: created_to
+          in: query
+          description: Must be on or after `created_from`.
+          schema:
+            type: string
+            format: date
+            example: '2026-12-31'
+        - name: overdue
+          in: query
+          description: Only tickets that have breached their SLA.
+          schema:
+            type: boolean
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 15
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Paginated tickets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      tags: [Tickets]
+      summary: Create a ticket (customers only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketCreate'
+      responses:
+        '201':
+          description: Ticket created. The `Location` header points to the new ticket.
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Ticket'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /tickets/{ticket}:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      tags: [Tickets]
+      summary: Get one ticket with its replies
+      description: Customers do not receive internal notes in `replies`.
+      responses:
+        '200':
+          description: The ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Ticket'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Tickets]
+      summary: Update a ticket
+      description: &updateDescription |
+        Which fields you may send depends on your role. Sending a field your role may not change returns 422.
+
+        - **Customer:** `subject`, `description` (only while the ticket is `open`), and `status` set to `closed`.
+        - **Agent:** `status`, `priority`, and `assigned_agent_id` (only your own id, or `null`).
+        - **Admin:** all fields. `assigned_agent_id` must be an active agent.
+
+        At least one field is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketUpdate'
+      responses:
+        '200':
+          description: The updated ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Ticket'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    patch:
+      tags: [Tickets]
+      summary: Update a ticket (same as PUT)
+      description: *updateDescription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketUpdate'
+      responses:
+        '200':
+          description: The updated ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Ticket'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Tickets]
+      summary: Delete a ticket (admin only, soft delete)
+      responses:
+        '204':
+          description: Ticket deleted
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /tickets/{ticket}/replies:
+    parameters:
+      - $ref: '#/components/parameters/TicketId'
+    get:
+      tags: [Replies]
+      summary: List replies on a ticket (oldest first)
+      description: Customers do not receive internal notes.
+      responses:
+        '200':
+          description: Replies
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reply'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Replies]
+      summary: Add a reply to a ticket
+      description: |
+        - The first public staff reply records the first response time for the SLA, moves an `open` ticket to `in_progress`,
+          and assigns an unassigned ticket to the replying agent.
+        - A customer reply on a `waiting_on_customer` or `resolved` ticket moves it back to `open`.
+        - Only staff can set `is_internal`. Customers sending it get a 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplyCreate'
+      responses:
+        '201':
+          description: Reply created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Reply'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /analytics/summary:
+    get:
+      tags: [Analytics]
+      summary: Dashboard numbers for tickets created in the last N days (agents and admins)
+      description: Agents see the tickets they can see in the inbox. Admins see everything.
+      parameters:
+        - name: days
+          in: query
+          schema:
+            type: integer
+            enum: [7, 14, 30, 90]
+            default: 30
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AnalyticsSummary'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /sla-rules:
+    get:
+      tags: [SLA rules]
+      summary: List SLA rules (agents and admins)
+      responses:
+        '200':
+          description: SLA rules, shortest first-response time first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SlaRule'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /sla-rules/{slaRule}:
+    put:
+      tags: [SLA rules]
+      summary: Update an SLA rule (admin only)
+      description: Affects new tickets and future priority changes. Existing due dates are not rewritten.
+      parameters:
+        - name: slaRule
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlaRuleUpdate'
+      responses:
+        '200':
+          description: The updated rule
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SlaRule'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /admin/users:
+    get:
+      tags: [Admin users]
+      summary: List users (admin only)
+      parameters:
+        - name: role
+          in: query
+          schema:
+            $ref: '#/components/schemas/Role'
+        - name: per_page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Paginated users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      tags: [Admin users]
+      summary: Create a user with any role (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserCreate'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /admin/users/{user}:
+    patch:
+      tags: [Admin users]
+      summary: Change a user's role or active status (admin only)
+      description: |
+        You cannot change your own role or deactivate yourself (422).
+        Deactivating a user also revokes all of their tokens.
+      parameters:
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserUpdate'
+      responses:
+        '200':
+          description: The updated user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Paste the token returned by POST /auth/login.
+
+  parameters:
+    TicketId:
+      name: ticket
+      in: path
+      required: true
+      description: Ticket id
+      schema:
+        type: integer
+
+  responses:
+    Unauthenticated:
+      description: Missing, invalid or expired token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
+          example:
+            message: Unauthenticated.
+    Forbidden:
+      description: Your role is not allowed to do this
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+    TooManyRequests:
+      description: Rate limit exceeded (10 requests per minute)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Message'
+
+  schemas:
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+          example: The subject field is required.
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          example:
+            subject: [The subject field is required.]
+
+    Role:
+      type: string
+      enum: [customer, agent, admin]
+    Priority:
+      type: string
+      enum: [low, normal, high, urgent]
+    Status:
+      type: string
+      enum: [open, in_progress, waiting_on_customer, resolved, closed]
+    Category:
+      type: string
+      enum: [order_issue, payment_billing, delivery, product_quality, subscription, equipment, account, other]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Admin Manager
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+        is_active:
+          type: boolean
+    UserList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        links:
+          $ref: '#/components/schemas/PageLinks'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+
+    RegisterRequest:
+      type: object
+      required: [name, email, password, password_confirmation]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: At least 8 characters, with letters and numbers.
+        password_confirmation:
+          type: string
+          format: password
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+          description: Bearer token, valid for 12 hours.
+
+    Person:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    SlaInfo:
+      type: object
+      properties:
+        first_response_due_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolution_due_at:
+          type: string
+          format: date-time
+          nullable: true
+        first_responded_at:
+          type: string
+          format: date-time
+          nullable: true
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+        first_response_breached:
+          type: boolean
+        resolution_breached:
+          type: boolean
+    Ticket:
+      type: object
+      properties:
+        id:
+          type: integer
+        reference:
+          type: string
+          description: Human-readable ticket reference.
+        subject:
+          type: string
+        description:
+          type: string
+        category:
+          $ref: '#/components/schemas/Category'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        status:
+          $ref: '#/components/schemas/Status'
+        customer:
+          $ref: '#/components/schemas/Person'
+        assigned_agent:
+          allOf:
+            - $ref: '#/components/schemas/Person'
+          nullable: true
+        sla:
+          $ref: '#/components/schemas/SlaInfo'
+        replies:
+          type: array
+          description: Only included on GET /tickets/{ticket}.
+          items:
+            $ref: '#/components/schemas/Reply'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    TicketList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ticket'
+        links:
+          $ref: '#/components/schemas/PageLinks'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    TicketCreate:
+      type: object
+      required: [subject, description, category]
+      properties:
+        subject:
+          type: string
+          minLength: 5
+          maxLength: 150
+          example: Wrong grind size on my coffee order
+        description:
+          type: string
+          minLength: 20
+          maxLength: 5000
+          example: I ordered whole bean but received a fine espresso grind.
+        category:
+          $ref: '#/components/schemas/Category'
+        priority:
+          type: string
+          enum: [low, normal, high]
+          description: Optional, defaults to normal. `urgent` can only be set by staff.
+    TicketUpdate:
+      type: object
+      description: Send only the fields you want to change. Allowed fields depend on your role.
+      properties:
+        subject:
+          type: string
+          minLength: 5
+          maxLength: 150
+        description:
+          type: string
+          minLength: 20
+          maxLength: 5000
+        category:
+          $ref: '#/components/schemas/Category'
+        status:
+          $ref: '#/components/schemas/Status'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        assigned_agent_id:
+          type: integer
+          nullable: true
+    Reply:
+      type: object
+      properties:
+        id:
+          type: integer
+        ticket_id:
+          type: integer
+        body:
+          type: string
+        is_internal:
+          type: boolean
+          description: Internal notes are visible to staff only.
+        author:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            role:
+              $ref: '#/components/schemas/Role'
+        created_at:
+          type: string
+          format: date-time
+    ReplyCreate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 2
+          maxLength: 5000
+        is_internal:
+          type: boolean
+          default: false
+          description: Staff only. Customers sending this field get a 422.
+
+    AnalyticsSummary:
+      type: object
+      properties:
+        range_days:
+          type: integer
+        total:
+          type: integer
+        active:
+          type: integer
+        overdue:
+          type: integer
+        resolved:
+          type: integer
+        avg_resolution_hours:
+          type: number
+          nullable: true
+        by_priority:
+          type: object
+          additionalProperties:
+            type: integer
+          example:
+            low: 2
+            normal: 5
+            high: 3
+            urgent: 1
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+          example:
+            open: 4
+            in_progress: 3
+            waiting_on_customer: 1
+            resolved: 2
+            closed: 1
+        volume:
+          type: array
+          description: One entry per day, including days with no tickets.
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              count:
+                type: integer
+
+    SlaRule:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+        priority:
+          $ref: '#/components/schemas/Priority'
+        first_response_minutes:
+          type: integer
+        resolution_minutes:
+          type: integer
+    SlaRuleUpdate:
+      type: object
+      required: [first_response_minutes, resolution_minutes]
+      properties:
+        first_response_minutes:
+          type: integer
+          minimum: 1
+          maximum: 43200
+        resolution_minutes:
+          type: integer
+          maximum: 525600
+          description: Must be greater than or equal to first_response_minutes.
+
+    AdminUserCreate:
+      type: object
+      required: [name, email, password, role]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: At least 8 characters, with letters and numbers.
+        role:
+          $ref: '#/components/schemas/Role'
+    AdminUserUpdate:
+      type: object
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        is_active:
+          type: boolean
+
+    PageLinks:
+      type: object
+      properties:
+        first:
+          type: string
+          nullable: true
+        last:
+          type: string
+          nullable: true
+        prev:
+          type: string
+          nullable: true
+        next:
+          type: string
+          nullable: true
+    PageMeta:
+      type: object
+      properties:
+        current_page:
+          type: integer
+        from:
+          type: integer
+          nullable: true
+        last_page:
+          type: integer
+        path:
+          type: string
+        per_page:
+          type: integer
+        to:
+          type: integer
+          nullable: true
+        total:
+          type: integer
+
+security:
+  - bearerAuth: []
